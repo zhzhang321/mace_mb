@@ -114,12 +114,13 @@ def create_error_table(
             continue
         data_loader = all_data_loaders[name]
         logging.info(f"Evaluating {name} ...")
-        _, metrics = evaluate(
+        _, metrics, _ = evaluate(
             model,
             loss_fn=loss_fn,
             data_loader=data_loader,
             output_args=output_args,
             device=device,
+            sep_x=hasattr(model, 'sep_x') and model.sep_x,
         )
         if distributed:
             torch.distributed.barrier()
@@ -144,6 +145,15 @@ def create_error_table(
                     f"{metrics['rel_rmse_f']:8.2f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_e'] * 1000:8.1f}",
+                        f"{metrics['nox_rmse_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_f']:8.2f}",
+                    ]
+                )
         elif table_type == "PerAtomRMSE":
             table.add_row(
                 [
@@ -153,6 +163,15 @@ def create_error_table(
                     f"{metrics['rel_rmse_f']:8.2f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_rmse_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_f']:8.2f}",
+                    ]
+                )
         elif (
             table_type == "PerAtomRMSEstressvirials"
             and metrics["rmse_stress"] is not None
@@ -166,6 +185,16 @@ def create_error_table(
                     f"{metrics['rmse_stress'] * 1000:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_rmse_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_f']:8.2f}",
+                        f"{metrics['nox_rmse_stress'] * 1000:8.1f}",
+                    ]
+                )
         elif (
             table_type == "PerAtomRMSEstressvirials"
             and metrics["rmse_virials"] is not None
@@ -179,6 +208,16 @@ def create_error_table(
                     f"{metrics['rmse_virials'] * 1000:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_rmse_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_f']:8.2f}",
+                        f"{metrics['nox_rmse_virials'] * 1000:8.1f}",
+                    ]
+                )
         elif (
             table_type == "PerAtomMAEstressvirials"
             and metrics["mae_stress"] is not None
@@ -192,6 +231,16 @@ def create_error_table(
                     f"{metrics['mae_stress'] * 1000:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_mae_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_mae_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_mae_f']:8.2f}",
+                        f"{metrics['nox_mae_stress'] * 1000:8.1f}",
+                    ]
+                )
         elif (
             table_type == "PerAtomMAEstressvirials"
             and metrics["mae_virials"] is not None
@@ -205,6 +254,16 @@ def create_error_table(
                     f"{metrics['mae_virials'] * 1000:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_mae_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_mae_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_mae_f']:8.2f}",
+                        f"{metrics['nox_mae_virials'] * 1000:8.1f}",
+                    ]
+                )
         elif table_type == "TotalMAE":
             table.add_row(
                 [
@@ -214,6 +273,15 @@ def create_error_table(
                     f"{metrics['rel_mae_f']:8.2f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_mae_e'] * 1000:8.1f}",
+                        f"{metrics['nox_mae_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_mae_f']:8.2f}",
+                    ]
+                )
         elif table_type == "PerAtomMAE":
             table.add_row(
                 [
@@ -223,6 +291,15 @@ def create_error_table(
                     f"{metrics['rel_mae_f']:8.2f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_mae_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_mae_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_mae_f']:8.2f}",
+                    ]
+                )
         elif table_type == "DipoleRMSE":
             table.add_row(
                 [
@@ -231,6 +308,14 @@ def create_error_table(
                     f"{metrics['rel_rmse_mu']:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_mu_per_atom'] * 1000:8.2f}",
+                        f"{metrics['nox_rel_rmse_mu']:8.1f}",
+                    ]
+                )
         elif table_type == "DipoleMAE":
             table.add_row(
                 [
@@ -239,6 +324,14 @@ def create_error_table(
                     f"{metrics['rel_mae_mu']:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_mae_mu_per_atom'] * 1000:8.2f}",
+                        f"{metrics['nox_rel_mae_mu']:8.1f}",
+                    ]
+                )
         elif table_type == "DipolePolarRMSE":
             table.add_row(
                 [
@@ -248,6 +341,15 @@ def create_error_table(
                     f"{metrics['rmse_polarizability_per_atom'] * 1000:.2f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_mu_per_atom'] * 1000:.2f}",
+                        f"{metrics['nox_rel_rmse_mu']:.1f}",
+                        f"{metrics['nox_rmse_polarizability_per_atom'] * 1000:.2f}",
+                    ]
+                )
         elif table_type == "EnergyDipoleRMSE":
             table.add_row(
                 [
@@ -259,4 +361,15 @@ def create_error_table(
                     f"{metrics['rel_rmse_mu']:8.1f}",
                 ]
             )
+            if hasattr(model, 'sep_x') and model.sep_x:
+                table.add_row(
+                    [
+                        f'{name}_noX',
+                        f"{metrics['nox_rmse_e_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_rmse_f'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_f']:8.1f}",
+                        f"{metrics['nox_rmse_mu_per_atom'] * 1000:8.1f}",
+                        f"{metrics['nox_rel_rmse_mu']:8.1f}",
+                    ]
+                )
     return table

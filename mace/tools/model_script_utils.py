@@ -6,6 +6,7 @@ import torch
 from e3nn import o3
 
 from mace import modules
+import mace.modules.mb_models
 from mace.modules.wrapper_ops import CuEquivarianceConfig
 from mace.tools.finetuning_utils import load_foundations_elements
 from mace.tools.scripts_utils import extract_config_mace_model
@@ -141,59 +142,100 @@ def configure_model(
             f"Distance transform for radial basis functions: {model_config_foundation['distance_transform']}"
         )
     else:
-        logging.info("Building model")
-        logging.info(
-            f"Message passing with {args.num_channels} channels and max_L={args.max_L} ({args.hidden_irreps})"
-        )
-        logging.info(
-            f"{args.num_interactions} layers, each with correlation order: {args.correlation} (body order: {args.correlation+1}) and spherical harmonics up to: l={args.max_ell}"
-        )
-        logging.info(
-            f"{args.num_radial_basis} radial and {args.num_cutoff_basis} basis functions"
-        )
-        logging.info(
-            f"Radial cutoff: {args.r_max} A (total receptive field for each atom: {args.r_max * args.num_interactions} A)"
-        )
-        logging.info(
-            f"Distance transform for radial basis functions: {args.distance_transform}"
-        )
-
-        assert (
-            len({irrep.mul for irrep in o3.Irreps(args.hidden_irreps)}) == 1
-        ), "All channels must have the same dimension, use the num_channels and max_L keywords to specify the number of channels and the maximum L"
-
-        logging.info(f"Hidden irreps: {args.hidden_irreps}")
-
-        cueq_config = None
-        if args.only_cueq:
-            logging.info("Using only the backend of the model")
-            cueq_config = CuEquivarianceConfig(
-                enabled=True,
-                layout="ir_mul",
-                group="O3_e3nn",
-                optimize_all=True,
-                conv_fusion=(args.device == "cuda"),
+        if args.model != 'PaiNN':
+            logging.info("Building model")
+            logging.info(
+                f"Message passing with {args.num_channels} channels and max_L={args.max_L} ({args.hidden_irreps})"
+            )
+            logging.info(
+                f"{args.num_interactions} layers, each with correlation order: {args.correlation} (body order: {args.correlation+1}) and spherical harmonics up to: l={args.max_ell}"
+            )
+            logging.info(
+                f"{args.num_radial_basis} radial and {args.num_cutoff_basis} basis functions"
+            )
+            logging.info(
+                f"Radial cutoff: {args.r_max} A (total receptive field for each atom: {args.r_max * args.num_interactions} A)"
+            )
+            logging.info(
+                f"Distance transform for radial basis functions: {args.distance_transform}"
             )
 
-        model_config = dict(
-            r_max=args.r_max,
-            num_bessel=args.num_radial_basis,
-            num_polynomial_cutoff=args.num_cutoff_basis,
-            max_ell=args.max_ell,
-            interaction_cls=modules.interaction_classes[args.interaction],
-            num_interactions=args.num_interactions,
-            num_elements=len(z_table),
-            hidden_irreps=o3.Irreps(args.hidden_irreps),
-            edge_irreps=o3.Irreps(args.edge_irreps) if args.edge_irreps else None,
-            atomic_energies=atomic_energies,
-            apply_cutoff=args.apply_cutoff,
-            avg_num_neighbors=args.avg_num_neighbors,
-            atomic_numbers=z_table.zs,
-            use_reduced_cg=args.use_reduced_cg,
-            use_so3=args.use_so3,
-            cueq_config=cueq_config,
-        )
-        model_config_foundation = None
+            assert (
+                len({irrep.mul for irrep in o3.Irreps(args.hidden_irreps)}) == 1
+            ), "All channels must have the same dimension, use the num_channels and max_L keywords to specify the number of channels and the maximum L"
+
+            logging.info(f"Hidden irreps: {args.hidden_irreps}")
+
+            cueq_config = None
+            if args.only_cueq:
+                logging.info("Using only the backend of the model")
+                cueq_config = CuEquivarianceConfig(
+                    enabled=True,
+                    layout="ir_mul",
+                    group="O3_e3nn",
+                    optimize_all=True,
+                    conv_fusion=(args.device == "cuda"),
+                )
+
+            model_config = dict(
+                r_max=args.r_max,
+                num_bessel=args.num_radial_basis,
+                num_polynomial_cutoff=args.num_cutoff_basis,
+                max_ell=args.max_ell,
+                interaction_cls=modules.interaction_classes[args.interaction],
+                num_interactions=args.num_interactions,
+                num_elements=len(z_table),
+                hidden_irreps=o3.Irreps(args.hidden_irreps),
+                edge_irreps=o3.Irreps(args.edge_irreps) if args.edge_irreps else None,
+                atomic_energies=atomic_energies,
+                apply_cutoff=args.apply_cutoff,
+                avg_num_neighbors=args.avg_num_neighbors,
+                atomic_numbers=z_table.zs,
+                use_reduced_cg=args.use_reduced_cg,
+                use_so3=args.use_so3,
+                cueq_config=cueq_config,
+                oeq_config=None,
+                readout_cls=mace.modules.NonLinearReadoutBlock,
+            )
+            model_config_foundation = None
+        else:
+            logging.info("Building model")
+            logging.info(
+                f"Message passing with {args.num_channels} channels and max_L={args.max_L} ({args.hidden_irreps})"
+            )
+            logging.info(
+                f"{args.num_interactions} layers"
+            )
+            logging.info(
+                f"{args.num_radial_basis} radial"
+            )
+            logging.info(
+                f"Radial cutoff: {args.r_max} A (total receptive field for each atom: {args.r_max * args.num_interactions} A)"
+            )
+            logging.info(f"Hidden irreps: {args.hidden_irreps}")
+
+            cueq_config = None
+            if args.only_cueq:
+                logging.info("Using only the backend of the model")
+                cueq_config = CuEquivarianceConfig(
+                    enabled=True,
+                    layout="ir_mul",
+                    group="O3_e3nn",
+                    optimize_all=True,
+                    conv_fusion=(args.device == "cuda"),
+                )
+
+            model_config = dict(
+                r_max=args.r_max,
+                num_radial_basis=args.num_radial_basis,
+                num_interactions=args.num_interactions,
+                num_elements=len(z_table),
+                hidden_irreps=args.hidden_irreps,
+                atomic_energies=atomic_energies,
+                avg_num_neighbors=args.avg_num_neighbors,
+                atomic_numbers=z_table.zs,
+            )
+            model_config_foundation = None
 
     model = _build_model(args, model_config, model_config_foundation, heads)
 
@@ -263,6 +305,106 @@ def _build_model(
             use_embedding_readout=args.use_embedding_readout,
             use_last_readout_only=args.use_last_readout_only,
             use_agnostic_product=args.use_agnostic_product,
+        )
+    if args.model == "MBMACE":
+        if args.interaction_first not in [
+            "RealAgnosticInteractionBlock",
+            "RealAgnosticDensityInteractionBlock",
+        ]:
+            args.interaction_first = "RealAgnosticInteractionBlock"
+        if args.num_potential_cutoff_basis is not None:
+            num_potential_cutoff_basis = args.num_potential_cutoff_basis
+        else:
+            num_potential_cutoff_basis = args.num_cutoff_basis
+        logging.info(
+            f"{args.num_potential_cutoff_basis} potential basis functions"
+        )
+        return mace.modules.mb_models.MBMACE(
+            **model_config,
+            pair_repulsion=args.pair_repulsion,
+            distance_transform=args.distance_transform,
+            correlation=args.correlation,
+            gate=modules.gate_dict[args.gate],
+            interaction_cls_first=modules.interaction_classes[args.interaction_first],
+            MLP_irreps=o3.Irreps(args.MLP_irreps),
+            atomic_inter_scale=args.std,
+            atomic_inter_shift=args.mean,
+            radial_MLP=ast.literal_eval(args.radial_MLP),
+            radial_type=args.radial_type,
+            heads=heads,
+            embedding_specs=args.embedding_specs,
+            use_embedding_readout=args.use_embedding_readout,
+            use_last_readout_only=args.use_last_readout_only,
+            use_agnostic_product=args.use_agnostic_product,
+            calc_2=args.calc_2,
+            calc_q=args.calc_q,
+            qeq=args.qeq,
+            calc_x=args.calc_x,
+            sep_x=args.sep_x,
+            num_potential_cutoff_basis=num_potential_cutoff_basis,
+        )
+    if args.model == "MB2MACE":
+        if args.interaction_first not in [
+            "RealAgnosticInteractionBlock",
+            "RealAgnosticDensityInteractionBlock",
+        ]:
+            args.interaction_first = "RealAgnosticInteractionBlock"
+        if args.num_potential_cutoff_basis is not None:
+            num_potential_cutoff_basis = args.num_potential_cutoff_basis
+        else:
+            num_potential_cutoff_basis = args.num_cutoff_basis
+        logging.info(
+            f"{args.num_potential_cutoff_basis} potential basis functions"
+        )
+        return mace.modules.mb_models.MB2MACE(
+            **model_config,
+            pair_repulsion=args.pair_repulsion,
+            distance_transform=args.distance_transform,
+            correlation=args.correlation,
+            gate=modules.gate_dict[args.gate],
+            interaction_cls_first=modules.interaction_classes[args.interaction_first],
+            MLP_irreps=o3.Irreps(args.MLP_irreps),
+            atomic_inter_scale=args.std,
+            atomic_inter_shift=args.mean,
+            radial_MLP=ast.literal_eval(args.radial_MLP),
+            radial_type=args.radial_type,
+            heads=heads,
+            embedding_specs=args.embedding_specs,
+            use_embedding_readout=args.use_embedding_readout,
+            use_last_readout_only=args.use_last_readout_only,
+            use_agnostic_product=args.use_agnostic_product,
+            calc_2=args.calc_2,
+            calc_q=args.calc_q,
+            qeq=args.qeq,
+            calc_x=args.calc_x,
+            sep_x=args.sep_x,
+            num_potential_cutoff_basis=num_potential_cutoff_basis,
+        )
+    if args.model == 'PaiNN':
+        if args.num_potential_cutoff_basis is not None:
+            num_potential_cutoff_basis = args.num_potential_cutoff_basis
+        else:
+            num_potential_cutoff_basis = args.num_cutoff_basis
+        logging.info(
+            f"{args.num_potential_cutoff_basis} potential basis functions"
+        )
+        return modules.PaiNN(
+            **model_config,
+            pair_repulsion=args.pair_repulsion,
+            distance_transform=args.distance_transform,
+            activation=modules.painn_dict[args.gate],
+            shared_interactions=args.shared_interactions,
+            shared_filters=args.shared_filters,
+            epsilon=args.epsilon,
+            radius=args.radius,
+            calc_2 = args.calc_2,
+            calc_q = args.calc_q,
+            calc_x = args.calc_x,
+            qeq = args.qeq,
+            sep_x = args.sep_x,
+            atomic_inter_scale=args.std,
+            atomic_inter_shift=args.mean,
+            num_potential_cutoff_basis=num_potential_cutoff_basis,
         )
     if args.model == "ScaleShiftMACE":
         return modules.ScaleShiftMACE(

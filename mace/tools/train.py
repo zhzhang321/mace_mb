@@ -6,6 +6,7 @@
 
 import dataclasses
 import logging
+import math
 import time
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
@@ -53,97 +54,192 @@ def valid_err_log(
     log_errors,
     epoch=None,
     valid_loader_name="Default",
-):
-    eval_metrics["mode"] = "eval"
-    eval_metrics["epoch"] = epoch
-    eval_metrics["head"] = valid_loader_name
-    logger.log(eval_metrics)
-    if epoch is None:
-        inintial_phrase = "Initial"
+    sep_x: bool = False,
+    ):
+    if not sep_x:
+        eval_metrics["mode"] = "eval"
+        eval_metrics["epoch"] = epoch
+        eval_metrics["head"] = valid_loader_name
+        logger.log(eval_metrics)
+        if epoch is None:
+            inintial_phrase = "Initial"
+        else:
+            inintial_phrase = f"Epoch {epoch}"
+        #print('notsep', log_errors == "PerAtomRMSEstressvirials", eval_metrics["rmse_stress"] is not None, eval_metrics["rmse_stress"], eval_metrics["rmse_e_per_atom"])
+        if log_errors == "PerAtomRMSE":
+            error_e = eval_metrics["rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["rmse_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A"
+            )
+        elif (
+            log_errors == "PerAtomRMSEstressvirials"
+            and eval_metrics["rmse_stress"] is not None
+        ):
+            error_e = eval_metrics["rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["rmse_f"] * 1e3
+            error_stress = eval_metrics["rmse_stress"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_stress={error_stress:8.2f} meV / A^3",
+            )
+        elif (
+            log_errors == "PerAtomRMSEstressvirials"
+            and eval_metrics["rmse_virials_per_atom"] is not None
+        ):
+            error_e = eval_metrics["rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["rmse_f"] * 1e3
+            error_virials = eval_metrics["rmse_virials_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_virials_per_atom={error_virials:8.2f} meV",
+            )
+        elif (
+            log_errors == "PerAtomMAEstressvirials"
+            and eval_metrics["mae_stress_per_atom"] is not None
+        ):
+            error_e = eval_metrics["mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["mae_f"] * 1e3
+            error_stress = eval_metrics["mae_stress"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_stress={error_stress:8.2f} meV / A^3"
+            )
+        elif (
+            log_errors == "PerAtomMAEstressvirials"
+            and eval_metrics["mae_virials_per_atom"] is not None
+        ):
+            error_e = eval_metrics["mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["mae_f"] * 1e3
+            error_virials = eval_metrics["mae_virials"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_virials={error_virials:8.2f} meV"
+            )
+        elif log_errors == "TotalRMSE":
+            error_e = eval_metrics["rmse_e"] * 1e3
+            error_f = eval_metrics["rmse_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "PerAtomMAE":
+            error_e = eval_metrics["mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["mae_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "TotalMAE":
+            error_e = eval_metrics["mae_e"] * 1e3
+            error_f = eval_metrics["mae_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "DipoleRMSE":
+            error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_MU_per_atom={error_mu:8.2f} mDebye",
+            )
+        elif log_errors == "DipolePolarRMSE":
+            error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
+            error_polarizability = eval_metrics["rmse_polarizability_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:.4f}, RMSE_MU_per_atom={error_mu:.2f} me A, RMSE_polarizability_per_atom={error_polarizability:.2f} me A^2 / V",
+            )
+        elif log_errors == "EnergyDipoleRMSE":
+            error_e = eval_metrics["rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["rmse_f"] * 1e3
+            error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_Mu_per_atom={error_mu:8.2f} mDebye",
+            )
     else:
-        inintial_phrase = f"Epoch {epoch}"
-    if log_errors == "PerAtomRMSE":
-        error_e = eval_metrics["rmse_e_per_atom"] * 1e3
-        error_f = eval_metrics["rmse_f"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A"
-        )
-    elif (
-        log_errors == "PerAtomRMSEstressvirials"
-        and eval_metrics["rmse_stress"] is not None
-    ):
-        error_e = eval_metrics["rmse_e_per_atom"] * 1e3
-        error_f = eval_metrics["rmse_f"] * 1e3
-        error_stress = eval_metrics["rmse_stress"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_stress={error_stress:8.2f} meV / A^3",
-        )
-    elif (
-        log_errors == "PerAtomRMSEstressvirials"
-        and eval_metrics["rmse_virials_per_atom"] is not None
-    ):
-        error_e = eval_metrics["rmse_e_per_atom"] * 1e3
-        error_f = eval_metrics["rmse_f"] * 1e3
-        error_virials = eval_metrics["rmse_virials_per_atom"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_virials_per_atom={error_virials:8.2f} meV",
-        )
-    elif (
-        log_errors == "PerAtomMAEstressvirials"
-        and eval_metrics["mae_stress_per_atom"] is not None
-    ):
-        error_e = eval_metrics["mae_e_per_atom"] * 1e3
-        error_f = eval_metrics["mae_f"] * 1e3
-        error_stress = eval_metrics["mae_stress"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_stress={error_stress:8.2f} meV / A^3"
-        )
-    elif (
-        log_errors == "PerAtomMAEstressvirials"
-        and eval_metrics["mae_virials_per_atom"] is not None
-    ):
-        error_e = eval_metrics["mae_e_per_atom"] * 1e3
-        error_f = eval_metrics["mae_f"] * 1e3
-        error_virials = eval_metrics["mae_virials"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_virials={error_virials:8.2f} meV"
-        )
-    elif log_errors == "TotalRMSE":
-        error_e = eval_metrics["rmse_e"] * 1e3
-        error_f = eval_metrics["rmse_f"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A",
-        )
-    elif log_errors == "PerAtomMAE":
-        error_e = eval_metrics["mae_e_per_atom"] * 1e3
-        error_f = eval_metrics["mae_f"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
-        )
-    elif log_errors == "TotalMAE":
-        error_e = eval_metrics["mae_e"] * 1e3
-        error_f = eval_metrics["mae_f"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
-        )
-    elif log_errors == "DipoleRMSE":
-        error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_MU_per_atom={error_mu:8.2f} mDebye",
-        )
-    elif log_errors == "DipolePolarRMSE":
-        error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
-        error_polarizability = eval_metrics["rmse_polarizability_per_atom"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:.4f}, RMSE_MU_per_atom={error_mu:.2f} me A, RMSE_polarizability_per_atom={error_polarizability:.2f} me A^2 / V",
-        )
-    elif log_errors == "EnergyDipoleRMSE":
-        error_e = eval_metrics["rmse_e_per_atom"] * 1e3
-        error_f = eval_metrics["rmse_f"] * 1e3
-        error_mu = eval_metrics["rmse_mu_per_atom"] * 1e3
-        logging.info(
-            f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_Mu_per_atom={error_mu:8.2f} mDebye",
-        )
+        eval_metrics["mode"] = "eval"
+        eval_metrics["epoch"] = epoch
+        eval_metrics["head"] = valid_loader_name
+        logger.log(eval_metrics)
+        if epoch is None:
+            inintial_phrase = "Initial noX"
+        else:
+            inintial_phrase = f"Epoch {epoch} noX"
+        #print('sep', log_errors == "PerAtomRMSEstressvirials", eval_metrics["rmse_stress"] is not None, eval_metrics["rmse_stress"], eval_metrics["rmse_e_per_atom"])
+        if log_errors == "PerAtomRMSE":
+            error_e = eval_metrics["nox_rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_rmse_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A"
+            )
+        elif (
+            log_errors == "PerAtomRMSEstressvirials"
+            and eval_metrics["nox_rmse_stress"] is not None
+        ):
+            error_e = eval_metrics["nox_rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_rmse_f"] * 1e3
+            error_stress = eval_metrics["nox_rmse_stress"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_stress={error_stress:8.2f} meV / A^3",
+            )
+        elif (
+            log_errors == "PerAtomRMSEstressvirials"
+            and eval_metrics["nox_rmse_virials_per_atom"] is not None
+        ):
+            error_e = eval_metrics["nox_rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_rmse_f"] * 1e3
+            error_virials = eval_metrics["nox_rmse_virials_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_virials_per_atom={error_virials:8.2f} meV",
+            )
+        elif (
+            log_errors == "PerAtomMAEstressvirials"
+            and eval_metrics["nox_mae_stress_per_atom"] is not None
+        ):
+            error_e = eval_metrics["nox_mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_mae_f"] * 1e3
+            error_stress = eval_metrics["nox_mae_stress"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_stress={error_stress:8.2f} meV / A^3"
+            )
+        elif (
+            log_errors == "PerAtomMAEstressvirials"
+            and eval_metrics["nox_mae_virials_per_atom"] is not None
+        ):
+            error_e = eval_metrics["nox_mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_mae_f"] * 1e3
+            error_virials = eval_metrics["nox_mae_virials"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A, MAE_virials={error_virials:8.2f} meV"
+            )
+        elif log_errors == "TotalRMSE":
+            error_e = eval_metrics["nox_rmse_e"] * 1e3
+            error_f = eval_metrics["nox_rmse_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "PerAtomMAE":
+            error_e = eval_metrics["nox_mae_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_mae_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E_per_atom={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "TotalMAE":
+            error_e = eval_metrics["nox_mae_e"] * 1e3
+            error_f = eval_metrics["nox_mae_f"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, MAE_E={error_e:8.2f} meV, MAE_F={error_f:8.2f} meV / A",
+            )
+        elif log_errors == "DipoleRMSE":
+            error_mu = eval_metrics["nox_rmse_mu_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_MU_per_atom={error_mu:8.2f} mDebye",
+            )
+        elif log_errors == "DipolePolarRMSE":
+            error_mu = eval_metrics["nox_rmse_mu_per_atom"] * 1e3
+            error_polarizability = eval_metrics["rmse_polarizability_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:.4f}, RMSE_MU_per_atom={error_mu:.2f} me A, RMSE_polarizability_per_atom={error_polarizability:.2f} me A^2 / V",
+            )
+        elif log_errors == "EnergyDipoleRMSE":
+            error_e = eval_metrics["nox_rmse_e_per_atom"] * 1e3
+            error_f = eval_metrics["nox_rmse_f"] * 1e3
+            error_mu = eval_metrics["nox_rmse_mu_per_atom"] * 1e3
+            logging.info(
+                f"{inintial_phrase}: head: {valid_loader_name}, loss={valid_loss:8.8f}, RMSE_E_per_atom={error_e:8.2f} meV, RMSE_F={error_f:8.2f} meV / A, RMSE_Mu_per_atom={error_mu:8.2f} mDebye",
+            )
 
 
 def train(
@@ -172,7 +268,14 @@ def train(
     distributed_model: Optional[DistributedDataParallel] = None,
     train_sampler: Optional[DistributedSampler] = None,
     rank: Optional[int] = 0,
+    warm_up: bool = False,
+    early_stopping_lr: Optional[float] = None,
 ):
+    if early_stopping_lr is not None and (
+        not math.isfinite(early_stopping_lr) or early_stopping_lr <= 0
+    ):
+        raise ValueError("early_stopping_lr must be finite and positive")
+
     lowest_loss = np.inf
     valid_loss = np.inf
     patience_counter = 0
@@ -188,24 +291,36 @@ def train(
     logging.info("===========TRAINING===========")
     logging.info("Started training, reporting errors on validation set")
     logging.info("Loss metrics on validation set")
+    if early_stopping_lr is not None:
+        logging.info(
+            "Learning rate early stopping enabled: threshold=%g", early_stopping_lr
+        )
     epoch = start_epoch
 
     # log validation loss before _any_ training
     for valid_loader_name, valid_loader in valid_loaders.items():
-        valid_loss_head, eval_metrics = evaluate(
+        valid_loss_head, eval_metrics, valid_nox_loss_head = evaluate(
             model=model,
             loss_fn=loss_fn,
             data_loader=valid_loader,
             output_args=output_args,
             device=device,
+            sep_x=hasattr(model, 'sep_x') and model.sep_x
         )
         valid_err_log(
             valid_loss_head, eval_metrics, logger, log_errors, None, valid_loader_name
         )
+        if hasattr(model, 'sep_x') and model.sep_x:
+            valid_err_log(
+                valid_nox_loss_head, eval_metrics, logger, log_errors, None, valid_loader_name, sep_x=True
+            )
     valid_loss = valid_loss_head  # consider only the last head for the checkpoint
 
     # variable used for broadcast by rank == 0 if epoch loop is exited early, e.g. patience
     exit_now = torch.zeros(1, device=device) if distributed else None
+    if not distributed:
+        exit = False
+
     while epoch < max_num_epochs:
         # LR scheduler and SWA update
         if swa is None or epoch < swa.start:
@@ -223,6 +338,43 @@ def train(
             swa.model.update_parameters(model)
             if epoch > start_epoch:
                 swa.scheduler.step()
+
+        if early_stopping_lr is not None:
+            # Ignore empty/frozen groups; every trainable group must be below the threshold.
+            max_lr = max(
+                (
+                    float(group["lr"])
+                    for group in optimizer.param_groups
+                    if any(param.requires_grad for param in group["params"])
+                ),
+                default=0.0,
+            )
+            stop_for_lr = max_lr < early_stopping_lr
+            if exit_now is not None:
+                if rank == 0 and stop_for_lr:
+                    exit_now.fill_(1)
+                torch.distributed.broadcast(exit_now, src=0)
+                stop_for_lr = bool(exit_now.item())
+            if stop_for_lr:
+                if rank == 0:
+                    logging.info(
+                        "Stopping optimization before epoch %d: maximum trainable learning rate %.6g is below early_stopping_lr %.6g",
+                        epoch,
+                        max_lr,
+                        early_stopping_lr,
+                    )
+                    # Keep a usable checkpoint even if the initial/restored LR is already low.
+                    if epoch == start_epoch:
+                        param_context = (
+                            ema.average_parameters() if ema is not None else nullcontext()
+                        )
+                        with param_context:
+                            checkpoint_handler.save(
+                                state=CheckpointState(model, optimizer, lr_scheduler),
+                                epochs=epoch,
+                                keep_last=True,
+                            )
+                break
 
         # Train
         if distributed:
@@ -243,6 +395,7 @@ def train(
             distributed=distributed,
             distributed_model=distributed_model,
             rank=rank,
+            warm_up=warm_up and epoch <10,
         )
         if distributed:
             torch.distributed.barrier()
@@ -260,12 +413,13 @@ def train(
             with param_context:
                 wandb_log_dict = {}
                 for valid_loader_name, valid_loader in valid_loaders.items():
-                    valid_loss_head, eval_metrics = evaluate(
+                    valid_loss_head, eval_metrics, valid_nox_loss_head = evaluate(
                         model=model_to_evaluate,
                         loss_fn=loss_fn,
                         data_loader=valid_loader,
                         output_args=output_args,
                         device=device,
+                        sep_x=hasattr(model, 'sep_x') and model.sep_x,
                     )
                     if rank == 0:
                         valid_err_log(
@@ -276,6 +430,16 @@ def train(
                             epoch,
                             valid_loader_name,
                         )
+                        if hasattr(model, 'sep_x') and model.sep_x:
+                            valid_err_log(
+                                valid_nox_loss_head,
+                                eval_metrics,
+                                logger,
+                                log_errors,
+                                epoch,
+                                valid_loader_name,
+                                sep_x=True,
+                            )
                         if log_wandb:
                             wandb_log_dict[valid_loader_name] = {
                                 "epoch": epoch,
@@ -310,6 +474,8 @@ def train(
                             )
                             if exit_now is not None:
                                 exit_now.fill_(1)
+                            else:
+                                exit = True
                     if save_all_checkpoints:
                         param_context = (
                             ema.average_parameters()
@@ -341,6 +507,9 @@ def train(
             torch.distributed.broadcast(exit_now, src=0)
             if exit_now == 1:
                 break
+        else:
+            if exit:
+                break
 
         epoch += 1
 
@@ -361,6 +530,7 @@ def train_one_epoch(
     distributed: bool,
     distributed_model: Optional[DistributedDataParallel] = None,
     rank: Optional[int] = 0,
+    warm_up: bool = False,
 ) -> None:
     model_to_train = model if distributed_model is None else distributed_model
 
@@ -392,6 +562,7 @@ def train_one_epoch(
                 output_args=output_args,
                 max_grad_norm=max_grad_norm,
                 device=device,
+                warm_up=warm_up
             )
             opt_metrics["mode"] = "opt"
             opt_metrics["epoch"] = epoch
@@ -408,6 +579,7 @@ def take_step(
     output_args: Dict[str, bool],
     max_grad_norm: Optional[float],
     device: torch.device,
+    warm_up = False
 ) -> Tuple[float, Dict[str, Any]]:
     start_time = time.time()
     batch = batch.to(device)
@@ -422,7 +594,80 @@ def take_step(
             compute_virials=output_args["virials"],
             compute_stress=output_args["stress"],
         )
-        loss = loss_fn(pred=output, ref=batch)
+        if not hasattr(model, 'sep_x') or not model.sep_x:
+            loss = loss_fn(pred=output, ref=batch)
+        else:
+            loss1 = loss_fn(pred=output, ref=batch, sep_x=True)
+            loss2 = loss_fn(pred=output, ref=batch, sep_x=False)
+            loss = loss1*10/11 + loss2/11
+        
+        if warm_up:
+            if hasattr(model, 'calc_2'):
+                if not hasattr(model, 'calc_3'):
+                    loss =   torch.abs(output["pre_node_As"]).sum()*1000+\
+                                        torch.abs(output["pre_node_Bs"]).sum()*1000+\
+                                        torch.abs(output["pre_node_lambdaAs"]).sum()*1000+\
+                                        torch.abs(output["pre_node_lambdaBs"]).sum()*1000+\
+                                        torch.abs(output["pre_node_bs"]).sum()*1000
+                    if model.qeq:
+                        loss += torch.nn.functional.relu(output["pre_node_kais"]).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_etas"]).sum()*1000
+        
+        if hasattr(model, 'calc_2'):
+            if model.__class__.__name__ == "MBMACE" or (hasattr(model, 'module') and model.module.__class__.__name__ == "MBMACE"):
+                augloss =   torch.nn.functional.relu(output["node_Ds"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_kbs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_bs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_Es"]).mean()*0.0
+                if model.qeq:
+                    augloss += torch.nn.functional.relu(output["node_kais"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_etas"]).mean()*0.0
+                else:
+                    augloss += torch.nn.functional.relu(output["charges"]).mean()*0.0
+                penloss =  torch.nn.functional.relu(output["pre_node_Ds"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_Ds"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_kbs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_kbs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_bs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_bs"]-5).sum()*1000
+                if model.qeq:
+                    penloss += torch.nn.functional.relu(output["pre_node_kais"]-5).sum()*1000+\
+                            torch.nn.functional.relu(-output["pre_node_kais"]-5).sum()*1000+\
+                            torch.nn.functional.relu(output["pre_node_etas"]-5).sum()*1000+\
+                            torch.nn.functional.relu(-output["pre_node_etas"]-5).sum()*1000
+            else:
+                augloss =   torch.nn.functional.relu(output["node_As"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_Bs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_lambdaAs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_lambdaBs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_bs"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_Es"]).mean()*0.0
+                if model.qeq:
+                    augloss += torch.nn.functional.relu(output["node_kais"]).mean()*0.0+\
+                                    torch.nn.functional.relu(output["node_etas"]).mean()*0.0
+                else:
+                    augloss += torch.nn.functional.relu(output["charges"]).mean()*0.0
+                penloss =    torch.nn.functional.relu(output["pre_node_As"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_As"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_Bs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_Bs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_lambdaAs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_lambdaAs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_lambdaBs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_lambdaBs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(output["pre_node_bs"]-5).sum()*1000+\
+                                torch.nn.functional.relu(-output["pre_node_bs"]-5).sum()*1000
+                if model.qeq:
+                    penloss += torch.nn.functional.relu(output["pre_node_kais"]-5).sum()*1000+\
+                            torch.nn.functional.relu(-output["pre_node_kais"]-5).sum()*1000+\
+                            torch.nn.functional.relu(output["pre_node_etas"]-5).sum()*1000+\
+                            torch.nn.functional.relu(-output["pre_node_etas"]-5).sum()*1000
+            
+            if penloss.sum() > 10:
+                loss = penloss
+            else:
+                loss += penloss
+            loss += augloss
         loss.backward()
         if max_grad_norm is not None:
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=max_grad_norm)
@@ -430,6 +675,7 @@ def take_step(
         return loss
 
     loss = closure()
+    
     optimizer.step()
 
     if ema is not None:
@@ -561,9 +807,9 @@ def evaluate(
     data_loader: DataLoader,
     output_args: Dict[str, bool],
     device: torch.device,
+    sep_x: bool = False,
 ) -> Tuple[float, Dict[str, Any]]:
-
-    metrics = MACELoss(loss_fn=loss_fn).to(device)
+    metrics = MACELoss(loss_fn=loss_fn, sep_x=sep_x).to(device)
 
     start_time = time.time()
 
@@ -578,16 +824,16 @@ def evaluate(
                 compute_virials=output_args["virials"],
                 compute_stress=output_args["stress"],
             )
-            avg_loss, aux = metrics(batch, output)
-    avg_loss, aux = metrics.compute()
+            avg_loss, aux, avg_nox_loss = metrics(batch, output)
+    avg_loss, aux, avg_nox_loss = metrics.compute()
     aux["time"] = time.time() - start_time
     metrics.reset()
 
-    return avg_loss, aux
+    return avg_loss, aux, avg_nox_loss
 
 
 class MACELoss(Metric):
-    def __init__(self, loss_fn: torch.nn.Module):
+    def __init__(self, loss_fn: torch.nn.Module, sep_x: bool = False):
         super().__init__()
         self.loss_fn = loss_fn
         self.add_state("total_loss", default=torch.tensor(0.0), dist_reduce_fx="sum")
@@ -618,6 +864,37 @@ class MACELoss(Metric):
         self.add_state(
             "delta_polarizability_per_atom", default=[], dist_reduce_fx="cat"
         )
+        self.sep_x = sep_x
+        if sep_x:
+            self.nox_loss_fn = loss_fn
+            self.add_state("nox_total_loss", default=torch.tensor(0.0), dist_reduce_fx="sum")
+            self.add_state("nox_num_data", default=torch.tensor(0.0), dist_reduce_fx="sum")
+            self.add_state("nox_E_computed", default=torch.tensor(0.0), dist_reduce_fx="sum")
+            self.add_state("nox_delta_es", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_delta_es_per_atom", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_Fs_computed", default=torch.tensor(0.0), dist_reduce_fx="sum")
+            self.add_state("nox_fs", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_delta_fs", default=[], dist_reduce_fx="cat")
+            self.add_state(
+                "nox_stress_computed", default=torch.tensor(0.0), dist_reduce_fx="sum"
+            )
+            self.add_state("nox_delta_stress", default=[], dist_reduce_fx="cat")
+            self.add_state(
+                "nox_virials_computed", default=torch.tensor(0.0), dist_reduce_fx="sum"
+            )
+            self.add_state("nox_delta_virials", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_delta_virials_per_atom", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_Mus_computed", default=torch.tensor(0.0), dist_reduce_fx="sum")
+            self.add_state("nox_mus", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_delta_mus", default=[], dist_reduce_fx="cat")
+            self.add_state("nox_delta_mus_per_atom", default=[], dist_reduce_fx="cat")
+            self.add_state(
+                "nox_polarizability_computed", default=torch.tensor(0.0), dist_reduce_fx="sum"
+            )
+            self.add_state("nox_delta_polarizability", default=[], dist_reduce_fx="cat")
+            self.add_state(
+                "nox_delta_polarizability_per_atom", default=[], dist_reduce_fx="cat"
+            )
 
     def update(self, batch, output):  # pylint: disable=arguments-differ
         loss = self.loss_fn(pred=output, ref=batch)
@@ -647,6 +924,7 @@ class MACELoss(Metric):
             self.stress_computed += filter_nonzero_weight(
                 batch, self.delta_stress, batch.weight, batch.stress_weight
             )
+            #print(batch.stress - output["stress"], self.delta_stress)
         if output.get("virials") is not None and batch.virials is not None:
             self.delta_virials.append(batch.virials - output["virials"])
             self.delta_virials_per_atom.append(
@@ -688,6 +966,75 @@ class MACELoss(Metric):
                 batch.polarizability_weight,
                 spread_quantity_vector=False,
             )
+        if self.sep_x:
+            nox_loss = self.nox_loss_fn(pred=output, ref=batch, sep_x=self.sep_x)
+            self.nox_total_loss += nox_loss
+            self.nox_num_data += batch.num_graphs
+
+            if output.get("energy") is not None and batch.energy is not None:
+                self.nox_delta_es.append(batch.energy - output["nox_energy"])
+                self.nox_delta_es_per_atom.append(
+                    (batch.energy - output["nox_energy"]) / (batch.ptr[1:] - batch.ptr[:-1])
+                )
+                self.nox_E_computed += filter_nonzero_weight(
+                    batch, self.nox_delta_es, batch.weight, batch.energy_weight
+                )
+            if output.get("forces") is not None and batch.forces is not None:
+                self.nox_fs.append(batch.forces)
+                self.nox_delta_fs.append(batch.forces - output["nox_forces"])
+                self.nox_Fs_computed += filter_nonzero_weight(
+                    batch,
+                    self.nox_delta_fs,
+                    batch.weight,
+                    batch.forces_weight,
+                    spread_atoms=True,
+                )
+            if output.get("nox_stress") is not None and batch.stress is not None:
+                self.nox_delta_stress.append(batch.stress - output["nox_stress"])
+                self.nox_stress_computed += filter_nonzero_weight(
+                    batch, self.nox_delta_stress, batch.weight, batch.stress_weight
+                )
+            if output.get("nox_virials") is not None and batch.virials is not None:
+                self.nox_delta_virials.append(batch.virials - output["nox_virials"])
+                self.nox_delta_virials_per_atom.append(
+                    (batch.virials - output["nox_virials"])
+                    / (batch.ptr[1:] - batch.ptr[:-1]).view(-1, 1, 1)
+                )
+                self.nox_virials_computed += filter_nonzero_weight(
+                    batch, self.nox_delta_virials, batch.weight, batch.virials_weight
+                )
+            if output.get("dipole") is not None and batch.dipole is not None:
+                self.nox_mus.append(batch.dipole)
+                self.nox_delta_mus.append(batch.dipole - output["nox_dipole"])
+                self.nox_delta_mus_per_atom.append(
+                    (batch.dipole - output["nox_dipole"])
+                    / (batch.ptr[1:] - batch.ptr[:-1]).unsqueeze(-1)
+                )
+                self.nox_Mus_computed += filter_nonzero_weight(
+                    batch,
+                    self.nox_delta_mus,
+                    batch.weight,
+                    batch.dipole_weight,
+                    spread_quantity_vector=False,
+                )
+            if (
+                output.get("polarizability") is not None
+                and batch.polarizability is not None
+            ):
+                self.nox_delta_polarizability.append(
+                    batch.polarizability - output["nox_polarizability"]
+                )
+                self.nox_delta_polarizability_per_atom.append(
+                    (batch.polarizability - output["nox_polarizability"])
+                    / (batch.ptr[1:] - batch.ptr[:-1]).unsqueeze(-1).unsqueeze(-1)
+                )
+                self.nox_polarizability_computed += filter_nonzero_weight(
+                    batch,
+                    self.nox_delta_polarizability,
+                    batch.weight,
+                    batch.polarizability_weight,
+                    spread_quantity_vector=False,
+                )
 
     def convert(self, delta: Union[torch.Tensor, List[torch.Tensor]]) -> np.ndarray:
         if isinstance(delta, list):
@@ -764,5 +1111,62 @@ class MACELoss(Metric):
                 delta_polarizability_per_atom
             )
             aux["q95_polarizability"] = compute_q95(delta_polarizability)
-
-        return aux["loss"], aux
+        if self.sep_x:
+            aux["nox_loss"] = to_numpy(self.nox_total_loss / self.nox_num_data).item()
+            if self.nox_E_computed:
+                nox_delta_es = self.convert(self.nox_delta_es)
+                nox_delta_es_per_atom = self.convert(self.nox_delta_es_per_atom)
+                aux["nox_mae_e"] = compute_mae(nox_delta_es)
+                aux["nox_mae_e_per_atom"] = compute_mae(nox_delta_es_per_atom)
+                aux["nox_rmse_e"] = compute_rmse(nox_delta_es)
+                aux["nox_rmse_e_per_atom"] = compute_rmse(nox_delta_es_per_atom)
+                aux["nox_q95_e"] = compute_q95(nox_delta_es)
+            if self.nox_Fs_computed:
+                nox_fs = self.convert(self.nox_fs)
+                nox_delta_fs = self.convert(self.nox_delta_fs)
+                aux["nox_mae_f"] = compute_mae(nox_delta_fs)
+                aux["nox_rel_mae_f"] = compute_rel_mae(nox_delta_fs, nox_fs)
+                aux["nox_rmse_f"] = compute_rmse(nox_delta_fs)
+                aux["nox_rel_rmse_f"] = compute_rel_rmse(nox_delta_fs, nox_fs)
+                aux["nox_q95_f"] = compute_q95(nox_delta_fs)
+            if self.nox_stress_computed:
+                nox_delta_stress = self.convert(self.nox_delta_stress)
+                aux["nox_mae_stress"] = compute_mae(nox_delta_stress)
+                aux["nox_rmse_stress"] = compute_rmse(nox_delta_stress)
+                aux["nox_q95_stress"] = compute_q95(nox_delta_stress)
+            if self.nox_virials_computed:
+                nox_delta_virials = self.convert(self.nox_delta_virials)
+                nox_delta_virials_per_atom = self.convert(self.nox_delta_virials_per_atom)
+                aux["nox_mae_virials"] = compute_mae(nox_delta_virials)
+                aux["nox_rmse_virials"] = compute_rmse(nox_delta_virials)
+                aux["nox_rmse_virials_per_atom"] = compute_rmse(nox_delta_virials_per_atom)
+                aux["nox_q95_virials"] = compute_q95(nox_delta_virials)
+            if self.nox_Mus_computed:
+                nox_mus = self.convert(self.nox_mus)
+                nox_delta_mus = self.convert(self.nox_delta_mus)
+                nox_delta_mus_per_atom = self.convert(self.nox_delta_mus_per_atom)
+                aux["nox_mae_mu"] = compute_mae(nox_delta_mus)
+                aux["nox_mae_mu_per_atom"] = compute_mae(nox_delta_mus_per_atom)
+                aux["nox_rel_mae_mu"] = compute_rel_mae(nox_delta_mus, nox_mus)
+                aux["nox_rmse_mu"] = compute_rmse(nox_delta_mus)
+                aux["nox_rmse_mu_per_atom"] = compute_rmse(nox_delta_mus_per_atom)
+                aux["nox_rel_rmse_mu"] = compute_rel_rmse(nox_delta_mus, nox_mus)
+                aux["nox_q95_mu"] = compute_q95(nox_delta_mus)
+            if self.nox_polarizability_computed:
+                nox_delta_polarizability = self.convert(self.nox_delta_polarizability)
+                nox_delta_polarizability_per_atom = self.convert(
+                    self.nox_delta_polarizability_per_atom
+                )
+                aux["nox_mae_polarizability"] = compute_mae(nox_delta_polarizability)
+                aux["nox_mae_polarizability_per_atom"] = compute_mae(
+                    delta_polarizability_per_atom
+                )
+                aux["nox_rmse_polarizability"] = compute_rmse(nox_delta_polarizability)
+                aux["nox_rmse_polarizability_per_atom"] = compute_rmse(
+                    nox_delta_polarizability_per_atom
+                )
+                aux["nox_q95_polarizability"] = compute_q95(nox_delta_polarizability)
+        if not self.sep_x:
+            return aux["loss"], aux, None
+        else:
+            return aux["loss"], aux, aux["nox_loss"]

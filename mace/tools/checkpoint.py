@@ -145,7 +145,11 @@ class CheckpointIO:
                 logging.warning(
                     "No SWA checkpoint found, while SWA is enabled. Compare the swa_start parameter and the latest checkpoint."
                 )
+                return None
         else:
+            if not selected_checkpoint_info_list_no_swa:
+                logging.warning("No Stage One checkpoint found")
+                return None
             latest_checkpoint_info = max(
                 selected_checkpoint_info_list_no_swa, key=lambda info: info.epochs
             )

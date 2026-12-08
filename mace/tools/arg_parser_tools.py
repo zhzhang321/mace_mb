@@ -1,5 +1,6 @@
 import ast
 import logging
+import math
 import os
 
 from e3nn import o3
@@ -92,6 +93,12 @@ def check_args(args):
         )
 
     # Loss and optimization
+    early_stopping_lr = getattr(args, "early_stopping_lr", None)
+    if early_stopping_lr is not None and (
+        not math.isfinite(early_stopping_lr) or early_stopping_lr <= 0
+    ):
+        raise ValueError("early_stopping_lr must be finite and positive")
+
     # Check Stage Two loss start
     if args.start_swa is not None:
         args.swa = True

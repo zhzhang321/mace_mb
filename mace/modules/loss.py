@@ -49,34 +49,51 @@ def reduce_loss(raw_loss: torch.Tensor, ddp: Optional[bool] = None) -> torch.Ten
 
 
 def mean_squared_error_energy(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
-    raw_loss = torch.square(ref["energy"] - pred["energy"])
+    if not sep_x:
+        raw_loss = torch.square(ref["energy"] - pred["energy"])
+    else:
+        raw_loss = torch.square(ref["energy"] - pred["nox_energy"])
     return reduce_loss(raw_loss, ddp)
 
 
 def weighted_mean_squared_error_energy(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     # Calculate per-graph number of atoms.
     num_atoms = ref.ptr[1:] - ref.ptr[:-1]  # shape: [n_graphs]
-    raw_loss = (
-        ref.weight
-        * ref.energy_weight
-        * torch.square((ref["energy"] - pred["energy"]) / num_atoms)
-    )
+    if not sep_x:
+        raw_loss = (
+            ref.weight
+            * ref.energy_weight
+            * torch.square((ref["energy"] - pred["energy"]) / num_atoms)
+        )
+    else:
+        raw_loss = (
+            ref.weight
+            * ref.energy_weight
+            * torch.square((ref["energy"] - pred["nox_energy"]) / num_atoms)
+        )
     return reduce_loss(raw_loss, ddp)
 
 
 def weighted_mean_absolute_error_energy(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
-    num_atoms = ref.ptr[1:] - ref.ptr[:-1]
-    raw_loss = (
-        ref.weight
-        * ref.energy_weight
-        * torch.abs((ref["energy"] - pred["energy"]) / num_atoms)
-    )
+    num_atoms = ref.ptr[1:] - ref.ptr[:-1]  # shape: [n_graphs]
+    if not sep_x:
+        raw_loss = (
+            ref.weight
+            * ref.energy_weight
+            * torch.abs((ref["energy"] - pred["energy"]) / num_atoms)
+        )
+    else:
+        raw_loss = (
+            ref.weight
+            * ref.energy_weight
+            * torch.abs((ref["energy"] - pred["nox_energy"]) / num_atoms)
+        )
     return reduce_loss(raw_loss, ddp)
 
 
@@ -86,29 +103,43 @@ def weighted_mean_absolute_error_energy(
 
 
 def weighted_mean_squared_stress(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     configs_weight = ref.weight.view(-1, 1, 1)
     configs_stress_weight = ref.stress_weight.view(-1, 1, 1)
-    raw_loss = (
-        configs_weight
-        * configs_stress_weight
-        * torch.square(ref["stress"] - pred["stress"])
-    )
+    if not sep_x:
+        raw_loss = (
+            configs_weight
+            * configs_stress_weight
+            * torch.square(ref["stress"] - pred["stress"])
+        )
+    else:
+        raw_loss = (
+            configs_weight
+            * configs_stress_weight
+            * torch.square(ref["stress"] - pred["nox_stress"])
+        )
     return reduce_loss(raw_loss, ddp)
 
 
 def weighted_mean_squared_virials(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     configs_weight = ref.weight.view(-1, 1, 1)
     configs_virials_weight = ref.virials_weight.view(-1, 1, 1)
     num_atoms = (ref.ptr[1:] - ref.ptr[:-1]).view(-1, 1, 1)
-    raw_loss = (
-        configs_weight
-        * configs_virials_weight
-        * torch.square((ref["virials"] - pred["virials"]) / num_atoms)
-    )
+    if not sep_x:
+        raw_loss = (
+            configs_weight
+            * configs_virials_weight
+            * torch.square((ref["virials"] - pred["virials"]) / num_atoms)
+        )
+    else:
+        raw_loss = (
+            configs_weight
+            * configs_virials_weight
+            * torch.square((ref["virials"] - pred["nox_virials"]) / num_atoms)
+        )
     return reduce_loss(raw_loss, ddp)
 
 
@@ -118,7 +149,7 @@ def weighted_mean_squared_virials(
 
 
 def mean_squared_error_forces(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     # Repeat per-graph weights to per-atom level.
     configs_weight = torch.repeat_interleave(
@@ -127,18 +158,28 @@ def mean_squared_error_forces(
     configs_forces_weight = torch.repeat_interleave(
         ref.forces_weight, ref.ptr[1:] - ref.ptr[:-1]
     ).unsqueeze(-1)
-    raw_loss = (
-        configs_weight
-        * configs_forces_weight
-        * torch.square(ref["forces"] - pred["forces"])
-    )
+    if not sep_x:
+        raw_loss = (
+            configs_weight
+            * configs_forces_weight
+            * torch.square(ref["forces"] - pred["forces"])
+        )
+    else:
+        raw_loss = (
+            configs_weight
+            * configs_forces_weight
+            * torch.square(ref["forces"] - pred["nox_forces"])
+        )
     return reduce_loss(raw_loss, ddp)
 
 
 def mean_normed_error_forces(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
-    raw_loss = torch.linalg.vector_norm(ref["forces"] - pred["forces"], ord=2, dim=-1)
+    if not sep_x:
+        raw_loss = torch.linalg.vector_norm(ref["forces"] - pred["forces"], ord=2, dim=-1)
+    else:
+        raw_loss = torch.linalg.vector_norm(ref["forces"] - pred["nox_forces"], ord=2, dim=-1)
     return reduce_loss(raw_loss, ddp)
 
 
@@ -148,10 +189,13 @@ def mean_normed_error_forces(
 
 
 def weighted_mean_squared_error_dipole(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     num_atoms = (ref.ptr[1:] - ref.ptr[:-1]).unsqueeze(-1)
-    raw_loss = torch.square((ref["dipole"] - pred["dipole"]) / num_atoms)
+    if not sep_x:
+        raw_loss = torch.square((ref["dipole"] - pred["dipole"]) / num_atoms)
+    else:
+        raw_loss = torch.square((ref["dipole"] - pred["nox_dipole"]) / num_atoms)
     return reduce_loss(raw_loss, ddp)
 
 
@@ -166,13 +210,19 @@ def weighted_mean_squared_error_polarizability(
     ddp: Optional[
         bool
     ] = None,  # ,mean: Optional[torch.Tensor] = None , std: Optional[torch.Tensor] = None
+    sep_x: bool = False
 ) -> torch.Tensor:
     # polarizability: [n_graphs, ]
     # ref_polar = ref["polarizability"].view(-1, 3, 3) * std.view(1, 3, 3) + mean.view(1, 3, 3) if mean is not None and std is not None else ref["polarizability"]
     num_atoms = (ref.ptr[1:] - ref.ptr[:-1]).view(-1, 1, 1)  # [n_graphs,1]
-    raw_loss = torch.square(
-        (ref["polarizability"].view(-1, 3, 3) - pred["polarizability"]) / num_atoms
-    )
+    if not sep_x:
+        raw_loss = torch.square(
+            (ref["polarizability"].view(-1, 3, 3) - pred["polarizability"]) / num_atoms
+        )
+    else:
+        raw_loss = torch.square(
+            (ref["polarizability"].view(-1, 3, 3) - pred["nox_polarizability"]) / num_atoms
+        )
     return reduce_loss(raw_loss, ddp)
 
 
@@ -182,7 +232,7 @@ def weighted_mean_squared_error_polarizability(
 
 
 def conditional_mse_forces(
-    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+    ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
 ) -> torch.Tensor:
     configs_weight = torch.repeat_interleave(
         ref.weight, ref.ptr[1:] - ref.ptr[:-1]
@@ -194,7 +244,10 @@ def conditional_mse_forces(
     factors = torch.tensor(
         [1.0, 0.7, 0.4, 0.1], device=ref["forces"].device, dtype=ref["forces"].dtype
     )
-    err = ref["forces"] - pred["forces"]
+    if not sep_x:
+        err = ref["forces"] - pred["forces"]
+    else:
+        err = ref["forces"] - pred["nox_forces"]
     se = torch.zeros_like(err)
     norm_forces = torch.norm(ref["forces"], dim=-1)
     c1 = norm_forces < 100
@@ -256,10 +309,10 @@ class WeightedEnergyForcesLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp)
-        loss_forces = mean_squared_error_forces(ref, pred, ddp)
+        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp, sep_x)
+        loss_forces = mean_squared_error_forces(ref, pred, ddp, sep_x)
         return self.energy_weight * loss_energy + self.forces_weight * loss_forces
 
     def __repr__(self):
@@ -278,9 +331,9 @@ class WeightedForcesLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_forces = mean_squared_error_forces(ref, pred, ddp)
+        loss_forces = mean_squared_error_forces(ref, pred, ddp, sep_x)
         return self.forces_weight * loss_forces
 
     def __repr__(self):
@@ -304,11 +357,11 @@ class WeightedEnergyForcesStressLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp)
-        loss_forces = mean_squared_error_forces(ref, pred, ddp)
-        loss_stress = weighted_mean_squared_stress(ref, pred, ddp)
+        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp, sep_x)
+        loss_forces = mean_squared_error_forces(ref, pred, ddp, sep_x)
+        loss_stress = weighted_mean_squared_stress(ref, pred, ddp, sep_x)
         return (
             self.energy_weight * loss_energy
             + self.forces_weight * loss_forces
@@ -343,38 +396,69 @@ class WeightedHuberEnergyForcesStressLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
         num_atoms = ref.ptr[1:] - ref.ptr[:-1]
         if ddp:
-            loss_energy = torch.nn.functional.huber_loss(
-                ref["energy"] / num_atoms,
-                pred["energy"] / num_atoms,
-                reduction="none",
-                delta=self.huber_delta,
-            )
-            loss_energy = reduce_loss(loss_energy, ddp)
-            loss_forces = torch.nn.functional.huber_loss(
-                ref["forces"], pred["forces"], reduction="none", delta=self.huber_delta
-            )
-            loss_forces = reduce_loss(loss_forces, ddp)
-            loss_stress = torch.nn.functional.huber_loss(
-                ref["stress"], pred["stress"], reduction="none", delta=self.huber_delta
-            )
-            loss_stress = reduce_loss(loss_stress, ddp)
+            if not sep_x:
+                loss_energy = torch.nn.functional.huber_loss(
+                    ref["energy"] / num_atoms,
+                    pred["energy"] / num_atoms,
+                    reduction="none",
+                    delta=self.huber_delta,
+                )
+                loss_energy = reduce_loss(loss_energy, ddp)
+                loss_forces = torch.nn.functional.huber_loss(
+                    ref["forces"], pred["forces"], reduction="none", delta=self.huber_delta
+                )
+                loss_forces = reduce_loss(loss_forces, ddp)
+                loss_stress = torch.nn.functional.huber_loss(
+                    ref["stress"], pred["stress"], reduction="none", delta=self.huber_delta
+                )
+                loss_stress = reduce_loss(loss_stress, ddp)
+            else:
+                loss_energy = torch.nn.functional.huber_loss(
+                    ref["energy"] / num_atoms,
+                    pred["nox_energy"] / num_atoms,
+                    reduction="none",
+                    delta=self.huber_delta,
+                )
+                loss_energy = reduce_loss(loss_energy, ddp)
+                loss_forces = torch.nn.functional.huber_loss(
+                    ref["forces"], pred["nox_forces"], reduction="none", delta=self.huber_delta
+                )
+                loss_forces = reduce_loss(loss_forces, ddp)
+                loss_stress = torch.nn.functional.huber_loss(
+                    ref["stress"], pred["nox_stress"], reduction="none", delta=self.huber_delta
+                )
+                loss_stress = reduce_loss(loss_stress, ddp)
         else:
-            loss_energy = torch.nn.functional.huber_loss(
-                ref["energy"] / num_atoms,
-                pred["energy"] / num_atoms,
-                reduction="mean",
-                delta=self.huber_delta,
-            )
-            loss_forces = torch.nn.functional.huber_loss(
-                ref["forces"], pred["forces"], reduction="mean", delta=self.huber_delta
-            )
-            loss_stress = torch.nn.functional.huber_loss(
-                ref["stress"], pred["stress"], reduction="mean", delta=self.huber_delta
-            )
+            if not sep_x:
+                loss_energy = torch.nn.functional.huber_loss(
+                    ref["energy"] / num_atoms,
+                    pred["energy"] / num_atoms,
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
+                loss_forces = torch.nn.functional.huber_loss(
+                    ref["forces"], pred["forces"], reduction="mean", delta=self.huber_delta
+                )
+                loss_stress = torch.nn.functional.huber_loss(
+                    ref["stress"], pred["stress"], reduction="mean", delta=self.huber_delta
+                )
+            else:
+                loss_energy = torch.nn.functional.huber_loss(
+                    ref["energy"] / num_atoms,
+                    pred["nox_energy"] / num_atoms,
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
+                loss_forces = torch.nn.functional.huber_loss(
+                    ref["forces"], pred["nox_forces"], reduction="mean", delta=self.huber_delta
+                )
+                loss_stress = torch.nn.functional.huber_loss(
+                    ref["stress"], pred["nox_stress"], reduction="mean", delta=self.huber_delta
+                )
         return (
             self.energy_weight * loss_energy
             + self.forces_weight * loss_forces
@@ -408,7 +492,7 @@ class UniversalLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
         num_atoms = ref.ptr[1:] - ref.ptr[:-1]
         configs_stress_weight = ref.stress_weight.view(-1, 1, 1)
@@ -417,45 +501,87 @@ class UniversalLoss(torch.nn.Module):
             ref.forces_weight, ref.ptr[1:] - ref.ptr[:-1]
         ).unsqueeze(-1)
         if ddp:
-            loss_energy = torch.nn.functional.huber_loss(
+            if not sep_x:
+                loss_energy = torch.nn.functional.huber_loss(
+                    configs_energy_weight * ref["energy"] / num_atoms,
+                    configs_energy_weight * pred["energy"] / num_atoms,
+                    reduction="none",
+                    delta=self.huber_delta,
+                )
+                loss_energy = reduce_loss(loss_energy, ddp)
+                loss_forces = conditional_huber_forces(
+                    configs_forces_weight * ref["forces"],
+                    configs_forces_weight * pred["forces"],
+                    huber_delta=self.huber_delta,
+                    ddp=ddp,
+                )
+                loss_stress = torch.nn.functional.huber_loss(
+                    configs_stress_weight * ref["stress"],
+                    configs_stress_weight * pred["stress"],
+                    reduction="none",
+                    delta=self.huber_delta,
+                )
+                loss_stress = reduce_loss(loss_stress, ddp)
+            else:
+                loss_energy = torch.nn.functional.huber_loss(
                 configs_energy_weight * ref["energy"] / num_atoms,
-                configs_energy_weight * pred["energy"] / num_atoms,
+                configs_energy_weight * pred["nox_energy"] / num_atoms,
                 reduction="none",
                 delta=self.huber_delta,
             )
             loss_energy = reduce_loss(loss_energy, ddp)
             loss_forces = conditional_huber_forces(
                 configs_forces_weight * ref["forces"],
-                configs_forces_weight * pred["forces"],
+                configs_forces_weight * pred["nox_forces"],
                 huber_delta=self.huber_delta,
                 ddp=ddp,
             )
             loss_stress = torch.nn.functional.huber_loss(
                 configs_stress_weight * ref["stress"],
-                configs_stress_weight * pred["stress"],
+                configs_stress_weight * pred["nox_stress"],
                 reduction="none",
                 delta=self.huber_delta,
             )
             loss_stress = reduce_loss(loss_stress, ddp)
         else:
-            loss_energy = torch.nn.functional.huber_loss(
-                configs_energy_weight * ref["energy"] / num_atoms,
-                configs_energy_weight * pred["energy"] / num_atoms,
-                reduction="mean",
-                delta=self.huber_delta,
-            )
-            loss_forces = conditional_huber_forces(
-                configs_forces_weight * ref["forces"],
-                configs_forces_weight * pred["forces"],
-                huber_delta=self.huber_delta,
-                ddp=ddp,
-            )
-            loss_stress = torch.nn.functional.huber_loss(
-                configs_stress_weight * ref["stress"],
-                configs_stress_weight * pred["stress"],
-                reduction="mean",
-                delta=self.huber_delta,
-            )
+            if not sep_x:
+                loss_energy = torch.nn.functional.huber_loss(
+                    configs_energy_weight * ref["energy"] / num_atoms,
+                    configs_energy_weight * pred["energy"] / num_atoms,
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
+                loss_forces = conditional_huber_forces(
+                    configs_forces_weight * ref["forces"],
+                    configs_forces_weight * pred["forces"],
+                    huber_delta=self.huber_delta,
+                    ddp=ddp,
+                )
+                loss_stress = torch.nn.functional.huber_loss(
+                    configs_stress_weight * ref["stress"],
+                    configs_stress_weight * pred["stress"],
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
+            else:
+                loss_energy = torch.nn.functional.huber_loss(
+                    configs_energy_weight * ref["energy"] / num_atoms,
+                    configs_energy_weight * pred["nox_energy"] / num_atoms,
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
+                loss_forces = conditional_huber_forces(
+                    configs_forces_weight * ref["forces"],
+                    configs_forces_weight * pred["nox_forces"],
+                    huber_delta=self.huber_delta,
+                    ddp=ddp,
+                )
+                loss_stress = torch.nn.functional.huber_loss(
+                    configs_stress_weight * ref["stress"],
+                    configs_stress_weight * pred["nox_stress"],
+                    reduction="mean",
+                    delta=self.huber_delta,
+                )
         return (
             self.energy_weight * loss_energy
             + self.forces_weight * loss_forces
@@ -488,11 +614,11 @@ class WeightedEnergyForcesVirialsLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp)
-        loss_forces = mean_squared_error_forces(ref, pred, ddp)
-        loss_virials = weighted_mean_squared_virials(ref, pred, ddp)
+        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp, sep_x)
+        loss_forces = mean_squared_error_forces(ref, pred, ddp, sep_x)
+        loss_virials = weighted_mean_squared_virials(ref, pred, ddp, sep_x)
         return (
             self.energy_weight * loss_energy
             + self.forces_weight * loss_forces
@@ -515,10 +641,10 @@ class DipoleSingleLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
         loss = (
-            weighted_mean_squared_error_dipole(ref, pred, ddp) * 100.0
+            weighted_mean_squared_error_dipole(ref, pred, ddp, sep_x) * 100.0
         )  # scale adjustment
         return self.dipole_weight * loss
 
@@ -543,14 +669,14 @@ class DipolePolarLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
         loss_dipole = weighted_mean_squared_error_dipole(
-            ref, pred, ddp
+            ref, pred, ddp, sep_x
         )  # ,self.dipole_mean,self.dipole_std) #* 100.0  # scale adjustment
 
         loss_polarizability = weighted_mean_squared_error_polarizability(
-            ref, pred, ddp
+            ref, pred, ddp, sep_x
         )  # ,self.polarizability_mean,self.polarizability_std) #* 100.0  # scale adjustment
         return (
             self.dipole_weight * loss_dipole
@@ -581,11 +707,11 @@ class WeightedEnergyForcesDipoleLoss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp)
-        loss_forces = mean_squared_error_forces(ref, pred, ddp)
-        loss_dipole = weighted_mean_squared_error_dipole(ref, pred, ddp) * 100.0
+        loss_energy = weighted_mean_squared_error_energy(ref, pred, ddp, sep_x)
+        loss_forces = mean_squared_error_forces(ref, pred, ddp, sep_x)
+        loss_dipole = weighted_mean_squared_error_dipole(ref, pred, ddp, sep_x) * 100.0
         return (
             self.energy_weight * loss_energy
             + self.forces_weight * loss_forces
@@ -612,10 +738,10 @@ class WeightedEnergyForcesL1L2Loss(torch.nn.Module):
         )
 
     def forward(
-        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None
+        self, ref: Batch, pred: TensorDict, ddp: Optional[bool] = None, sep_x: bool = False
     ) -> torch.Tensor:
-        loss_energy = weighted_mean_absolute_error_energy(ref, pred, ddp)
-        loss_forces = mean_normed_error_forces(ref, pred, ddp)
+        loss_energy = weighted_mean_absolute_error_energy(ref, pred, ddp, sep_x)
+        loss_forces = mean_normed_error_forces(ref, pred, ddp, sep_x)
         return self.energy_weight * loss_energy + self.forces_weight * loss_forces
 
     def __repr__(self):

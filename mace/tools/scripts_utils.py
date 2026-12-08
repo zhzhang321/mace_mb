@@ -225,7 +225,7 @@ def print_git_commit():
 
 
 def extract_config_mace_model(model: torch.nn.Module) -> Dict[str, Any]:
-    if model.__class__.__name__ not in ["ScaleShiftMACE", "MACELES", "PolarMACE"]:
+    if model.__class__.__name__ not in ["ScaleShiftMACE", "MACELES", "PolarMACE", "MBMACE", "MB2MACE"]:
         return {"error": "Model is not a ScaleShiftMACE, MACELES, or PolarMACE model"}
 
     def radial_to_name(radial_type):
@@ -881,6 +881,7 @@ def get_params_options(
         amsgrad=args.amsgrad,
         betas=(args.beta, 0.999),
     )
+    
     if hasattr(model, "joint_embedding") and model.joint_embedding is not None:
         param_options["params"].append(
             {
@@ -905,6 +906,114 @@ def get_params_options(
                 "weight_decay": 0.0,
             }
         )
+    if hasattr(model, "calc_2"):
+        if model.__class__.__name__ == "MBMACE":
+            param_options["params"].append(
+                {
+                    "name": "D_readouts",
+                    "params": model.readouts_D.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "kb_readouts",
+                    "params": model.readouts_kb.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "b_readouts",
+                    "params": model.readouts_b.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+        else:
+            param_options["params"].append(
+                {
+                    "name": "A_readouts",
+                    "params": model.readouts_A.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "B_readouts",
+                    "params": model.readouts_B.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "lambdaA_readouts",
+                    "params": model.readouts_lambdaA.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "lambdaB_readouts",
+                    "params": model.readouts_lambdaB.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            param_options["params"].append(
+                {
+                    "name": "b_readouts",
+                    "params": model.readouts_b.parameters(),
+                    "weight_decay": 0.0,
+                    "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                }
+            )
+            if model.qeq:
+                param_options["params"].append(
+                    {
+                        "name": "kai_readouts",
+                        "params": model.readouts_kai.parameters(),
+                        "weight_decay": 0.0,
+                        "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                    }
+                )
+                param_options["params"].append(
+                    {
+                        "name": "eta_readouts",
+                        "params": model.readouts_eta.parameters(),
+                        "weight_decay": 0.0,
+                        "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                    }
+                )
+            else:
+                param_options["params"].append(
+                    {
+                        "name": "q_readouts",
+                        "params": model.readouts_q.parameters(),
+                        "weight_decay": 0.0,
+                        "lr": lr_params_factors.get("readouts_lr_factor", 1.0) * args.lr,
+                    }
+                )
+    if args.model == 'PaiNN':
+        param_options = dict(
+            params=[
+                {
+                    "name": "all",
+                    "params": model.parameters(),
+                    "weight_decay": args.weight_decay,
+                },
+            ],
+            lr=args.lr,
+            amsgrad=args.amsgrad,
+            betas=(args.beta, 0.999),
+        )
+
+
     return param_options
 
 

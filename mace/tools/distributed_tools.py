@@ -1,7 +1,7 @@
 import os
 
 import torch
-
+import random
 
 def init_distributed(args):
     """
@@ -36,7 +36,9 @@ def init_distributed(args):
 
         # tell PyTorch where the rendez-vous server is
         os.environ.setdefault("MASTER_ADDR", os.environ["MASTER_ADDR"])
-        os.environ.setdefault("MASTER_PORT", os.environ.get("MASTER_PORT", "33333"))
+        #os.environ.setdefault("MASTER_PORT", os.environ.get("MASTER_PORT", "33333"))
+        #os.environ.setdefault("MASTER_PORT", os.environ.get("MASTER_PORT", f'{33333+random.randint(1, 1000)}'))
+        os.environ.setdefault("MASTER_PORT", '33333')
         # torchrun style vars so later code keeps working
         os.environ["RANK"] = str(rank)
         os.environ["WORLD_SIZE"] = str(world_size)
@@ -44,6 +46,9 @@ def init_distributed(args):
 
     else:  # "none"
         return 0, 0, 1
+
+    print(os.environ.get("MASTER_ADDR", None))
+    print(os.environ.get("MASTER_PORT", None))
 
     if not torch.distributed.is_initialized():
         if args.device == "cuda":

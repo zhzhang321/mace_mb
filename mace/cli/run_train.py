@@ -4,6 +4,12 @@
 # This program is distributed under the MIT License (see MIT.md)
 ###########################################################################################
 
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+#sys.path.insert(0, '/capstor/store/cscs/swissai/a131/xmcao/zhzhang/mace_mb/')
+#sys.path.insert(0, 'G:/newtrain/sai/mace_mb/')
+
 import ast
 import glob
 import json
@@ -75,7 +81,9 @@ from mace.tools.scripts_utils import (
 )
 from mace.tools.tables_utils import create_error_table
 from mace.tools.utils import AtomicNumberTable
+import warnings
 
+warnings.filterwarnings("ignore")
 
 def main() -> None:
     """
@@ -112,7 +120,6 @@ def run(args) -> None:
     logging.info("===========VERIFYING SETTINGS===========")
     for message, loglevel in input_log_messages:
         logging.log(level=loglevel, msg=message)
-
     if args.distributed:
         if args.device == "cuda":
             torch.cuda.set_device(local_rank)
@@ -616,6 +623,8 @@ def run(args) -> None:
             head_config=head_config,
             heads=heads,
             collection=head_config.collections.train,
+            calc_3=args.calc_3,
+            calc_4=args.calc_4,
             )
             train_datasets.append(dataset)
             logging.debug(f"Successfully loaded dataset from ASE files: {ase_files}")
@@ -627,6 +636,8 @@ def run(args) -> None:
             z_table=z_table,
             head_config=head_config,
             heads=heads,
+            calc_3=args.calc_3,
+            calc_4=args.calc_4,
             )
             train_datasets.append(dataset)
             logging.debug(f"Successfully loaded dataset from non-ASE file: {file}")
@@ -660,6 +671,8 @@ def run(args) -> None:
                 z_table=z_table,
                 head_config=head_config,
                 heads=heads,
+                calc_3=args.calc_3,
+                calc_4=args.calc_4,
             )
                 valid_datasets.append(valid_dataset)
                 logging.debug(f"Successfully loaded validation dataset from {valid_file}")
@@ -673,7 +686,8 @@ def run(args) -> None:
         if head_config.valid_file is None and head_config.collections.valid:
             valid_sets[head_config.head_name] = [
                 data.AtomicData.from_config(
-                    config, z_table=z_table, cutoff=args.r_max, heads=heads
+                    config, z_table=z_table, cutoff=args.r_max, heads=heads,
+                    calc_3=args.calc_3, calc_4=args.calc_4,
                 )
                 for config in head_config.collections.valid
             ]
@@ -754,6 +768,15 @@ def run(args) -> None:
     # Model
     model, output_args = configure_model(args, train_loader, atomic_energies, model_foundation, heads, z_table, head_configs)
     model.to(device)
+    if args.model_path is not None:
+        logging.info(f"Loading model from {args.model_path}")
+        model = torch.load(args.model_path).to(device)
+        if 'MB' in model.__class__.__name__:
+            model.calc_2 = torch.tensor(args.calc_2, device=model.atomic_numbers.device)
+            model.calc_q = torch.tensor(args.calc_q, device=model.atomic_numbers.device)
+            model.calc_x = torch.tensor(args.calc_x, device=model.atomic_numbers.device)
+            model.qeq = torch.tensor(args.qeq, device=model.atomic_numbers.device)
+            model.sep_x = torch.tensor(args.sep_x, device=model.atomic_numbers.device)
 
     if args.lora:
         lora_rank = args.lora_rank
@@ -802,6 +825,8 @@ def run(args) -> None:
             "ScaleShiftMACE",
             "MACELES",
             "PolarMACE",
+            "MBMACE",
+            "MB2MACE",
         ]
         model = run_e3nn_to_cueq(deepcopy(model), device=device)
     if args.enable_oeq:
@@ -811,6 +836,8 @@ def run(args) -> None:
             "ScaleShiftMACE",
             "MACELES",
             "PolarMACE",
+            "MBMACE",
+            "MB2MACE",
         ]
         model = run_e3nn_to_oeq(deepcopy(model), device=device)
 
@@ -859,6 +886,12 @@ def run(args) -> None:
                 swa=True,
                 device=device,
             )
+            if opt_start_epoch is None:
+                opt_start_epoch = checkpoint_handler.load_latest(
+                    state=tools.CheckpointState(model, optimizer, lr_scheduler),
+                    swa=False,
+                    device=device,
+                )
         except Exception:  # pylint: disable=W0703
             try:
                 opt_start_epoch = checkpoint_handler.load_latest(
@@ -892,8 +925,23 @@ def run(args) -> None:
 
     if args.wandb:
         setup_wandb(args)
+
     if args.distributed:
         distributed_model = DDP(model, device_ids=[local_rank])
+        if hasattr(model, 'calc_2'):
+            setattr(distributed_model, 'calc_2', model.calc_2)
+        if hasattr(model, 'calc_3'):
+            setattr(distributed_model, 'calc_3', model.calc_3)
+        if hasattr(model, 'calc_4'):
+            setattr(distributed_model, 'calc_4', model.calc_4)
+        if hasattr(model, 'calc_x'):
+            setattr(distributed_model, 'calc_x', model.calc_x)
+        if hasattr(model, 'calc_q'):
+            setattr(distributed_model, 'calc_q', model.calc_q)
+        if hasattr(model, 'qeq'):
+            setattr(distributed_model, 'qeq', model.qeq)
+        if hasattr(model, 'sep_x'):
+            setattr(distributed_model, 'sep_x', model.sep_x)
     else:
         distributed_model = None
 
@@ -965,6 +1013,8 @@ def run(args) -> None:
         plotter=plotter,
         train_sampler=train_sampler,
         rank=rank,
+        warm_up=args.warmup,
+        early_stopping_lr=args.early_stopping_lr,
     )
 
     logging.info("")
@@ -995,7 +1045,8 @@ def run(args) -> None:
             for name, subset in head_config.collections.tests:
                 test_sets[name] = [
                     data.AtomicData.from_config(
-                        config, z_table=z_table, cutoff=args.r_max, heads=heads
+                        config, z_table=z_table, cutoff=args.r_max, heads=heads,
+                        calc_3=args.calc_3, calc_4=args.calc_4,
                     )
                     for config in subset
                 ]
@@ -1047,6 +1098,12 @@ def run(args) -> None:
             swa=swa_eval,
             device=device,
         )
+        if epoch is None:
+            logging.info(
+                "Skipping Stage %s evaluation: no checkpoint was saved",
+                "two" if swa_eval else "one",
+            )
+            continue
         model.to(device)
         if args.distributed:
             # re-enable gradients for distributed model for evaluation of stage-two model
@@ -1054,6 +1111,20 @@ def run(args) -> None:
             for param in model.parameters():
                 param.requires_grad = True
             distributed_model = DDP(model, device_ids=[local_rank])
+            if hasattr(model, 'calc_2'):
+                setattr(distributed_model, 'calc_2', model.calc_2)
+            if hasattr(model, 'calc_3'):
+                setattr(distributed_model, 'calc_3', model.calc_3)
+            if hasattr(model, 'calc_4'):
+                setattr(distributed_model, 'calc_4', model.calc_4)
+            if hasattr(model, 'calc_x'):
+                setattr(distributed_model, 'calc_x', model.calc_x)
+            if hasattr(model, 'calc_q'):
+                setattr(distributed_model, 'calc_q', model.calc_q)
+            if hasattr(model, 'qeq'):
+                setattr(distributed_model, 'qeq', model.qeq)
+            if hasattr(model, 'sep_x'):
+                setattr(distributed_model, 'sep_x', model.sep_x)
         model_to_evaluate = model if not args.distributed else distributed_model
         if swa_eval:
             logging.info(f"Loaded Stage two model from epoch {epoch} for evaluation")
@@ -1126,6 +1197,10 @@ def run(args) -> None:
         skip_heads = args.skip_evaluate_heads.split(",") if args.skip_evaluate_heads else []
         if skip_heads:
             logging.info(f"Skipping evaluation for heads: {skip_heads}")
+        x=False
+        if hasattr(model_to_evaluate, 'sep_x') and model_to_evaluate.sep_x:
+            model_to_evaluate.sep_x = torch.logical_not(model_to_evaluate.sep_x)
+            x=True
         table_train_valid = create_error_table(
             table_type=args.error_table,
             all_data_loaders=train_valid_data_loader,
@@ -1151,6 +1226,41 @@ def run(args) -> None:
                 distributed=args.distributed,
             )
             logging.info("Error-table on TEST:\n" + str(table_test))
+        if x:
+            model_to_evaluate.calc_x = torch.logical_not(model_to_evaluate.calc_x)
+            logging.info("Computing metrics for training, validation, and test sets without x")
+            for param in model.parameters():
+                param.requires_grad = False
+            skip_heads = args.skip_evaluate_heads.split(",") if args.skip_evaluate_heads else []
+            if skip_heads:
+                logging.info(f"Skipping evaluation for heads: {skip_heads}")
+            table_train_valid = create_error_table(
+                table_type=args.error_table,
+                all_data_loaders=train_valid_data_loader,
+                model=model_to_evaluate,
+                loss_fn=loss_fn,
+                output_args=output_args,
+                log_wandb=args.wandb,
+                device=device,
+                distributed=args.distributed,
+                skip_heads=skip_heads,
+            )
+            logging.info("Error-table on TRAIN and VALID:\n" + str(table_train_valid))
+
+            if test_data_loader:
+                table_test = create_error_table(
+                    table_type=args.error_table,
+                    all_data_loaders=test_data_loader,
+                    model=model_to_evaluate,
+                    loss_fn=loss_fn,
+                    output_args=output_args,
+                    log_wandb=args.wandb,
+                    device=device,
+                    distributed=args.distributed,
+                )
+                logging.info("Error-table on TEST:\n" + str(table_test))
+            model_to_evaluate.calc_x = torch.logical_not(model_to_evaluate.calc_x)
+            model_to_evaluate.sep_x = torch.logical_not(model_to_evaluate.sep_x)
         if args.plot:
             try:
                 plotter = TrainingPlotter(

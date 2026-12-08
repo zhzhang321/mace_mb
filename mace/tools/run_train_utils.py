@@ -36,6 +36,8 @@ def load_dataset_for_path(
     heads: List[str],
     head_config: Any,
     collection: Optional[Any] = None,
+    calc_3: bool = False,
+    calc_4: bool = False,
 ) -> Union[Dataset, List]:
     """
     Load a dataset from a file path based on its format.
@@ -69,7 +71,8 @@ def load_dataset_for_path(
         ), "Collection must be provided for ASE readable files"
         return [
             data.AtomicData.from_config(
-                config, z_table=z_table, cutoff=r_max, heads=heads
+                config, z_table=z_table, cutoff=r_max, heads=heads,
+                 calc_3=calc_3, calc_4=calc_4
             )
             for config in collection
         ]

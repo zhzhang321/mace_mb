@@ -5,7 +5,7 @@
 ###########################################################################################
 
 from copy import deepcopy
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 import torch.utils.data
 
@@ -17,10 +17,27 @@ from mace.tools import (
     voigt_to_matrix,
 )
 
-from .neighborhood import get_neighborhood
+from .neighborhood import get_neighborhood, get_triple_edge, get_quad_edge
 from .utils import Configuration
+import ase
+import numpy as np
 
 
+def get_edge_vectors_and_lengths(
+    positions: torch.Tensor,  # [n_nodes, 3]
+    edge_index: torch.Tensor,  # [2, n_edges]
+    shifts: torch.Tensor,  # [n_edges, 3]
+    normalize: bool = False,
+    eps: float = 1e-9,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    sender = edge_index[0]
+    receiver = edge_index[1]
+    vectors = positions[receiver] - positions[sender] + shifts  # [n_edges, 3]
+    lengths = torch.linalg.norm(vectors, dim=-1, keepdim=True)  # [n_edges, 1]
+    if normalize:
+        vectors_normed = vectors / (lengths + eps)
+        return vectors_normed, lengths
+    return vectors, lengths
 class AtomicData(torch_geometric.data.Data):
     num_graphs: torch.Tensor
     batch: torch.Tensor
@@ -58,6 +75,10 @@ class AtomicData(torch_geometric.data.Data):
     def __init__(
         self,
         edge_index: torch.Tensor,  # [2, n_edges]
+        triple_edge_index: torch.Tensor,  # [3, n_edges]
+        triple_edge_index_in_edge: torch.Tensor,  # [2, n_edges]
+        quad_edge_index: torch.Tensor,  # [3, n_edges]
+        quad_edge_index_in_edge: torch.Tensor,  # [2, n_edges]
         node_attrs: torch.Tensor,  # [n_nodes, n_node_feats]
         positions: torch.Tensor,  # [n_nodes, 3]
         shifts: torch.Tensor,  # [n_edges, 3],
@@ -94,6 +115,10 @@ class AtomicData(torch_geometric.data.Data):
         num_nodes = node_attrs.shape[0]
 
         assert edge_index.shape[0] == 2 and len(edge_index.shape) == 2
+        assert triple_edge_index.shape[0] == 3 and len(triple_edge_index.shape) == 2
+        assert triple_edge_index_in_edge.shape[0] == 2 and len(triple_edge_index_in_edge.shape) == 2
+        assert quad_edge_index.shape[0] == 4 and len(quad_edge_index.shape) == 2
+        assert quad_edge_index_in_edge.shape[0] == 3 and len(quad_edge_index_in_edge.shape) == 2
         assert positions.shape == (num_nodes, 3)
         assert shifts.shape[1] == 3
         assert unit_shifts.shape[1] == 3
@@ -130,6 +155,10 @@ class AtomicData(torch_geometric.data.Data):
         data = {
             "num_nodes": num_nodes,
             "edge_index": edge_index,
+            "triple_edge_index": triple_edge_index,
+            "triple_edge_index_in_edge": triple_edge_index_in_edge,
+            "quad_edge_index": quad_edge_index,
+            "quad_edge_index_in_edge": quad_edge_index_in_edge,
             "positions": positions,
             "shifts": shifts,
             "unit_shifts": unit_shifts,
@@ -171,6 +200,8 @@ class AtomicData(torch_geometric.data.Data):
         z_table: AtomicNumberTable,
         cutoff: float,
         heads: Optional[list] = None,
+        calc_3: bool = False,
+        calc_4: bool = False,
         **kwargs,  # pylint: disable=unused-argument
     ) -> "AtomicData":
         if heads is None:
@@ -181,6 +212,32 @@ class AtomicData(torch_geometric.data.Data):
             pbc=deepcopy(config.pbc),
             cell=deepcopy(config.cell),
         )
+        if calc_3 or calc_4:
+            _,lengths=get_edge_vectors_and_lengths(
+                positions=torch.from_numpy(config.positions),
+                edge_index=edge_index,
+                shifts=shifts,
+            )
+            lengths = lengths.numpy()
+            fcut = ase.data.covalent_radii[config.atomic_numbers][edge_index[0]]+ase.data.covalent_radii[config.atomic_numbers][edge_index[1]]
+            fcut_edge_index = np.arange(len(lengths))[np.logical_and(lengths.reshape(-1)<fcut*1.5,lengths.reshape(-1)>fcut*0.6)]
+        if calc_3 and len(fcut_edge_index) > 0:
+            triple_edge_index, triple_edge_index_in_edge = get_triple_edge(
+                edge_index[:, fcut_edge_index]
+            )
+            triple_edge_index_in_edge = fcut_edge_index[triple_edge_index_in_edge]
+        else:
+            triple_edge_index = np.zeros((3,0))
+            triple_edge_index_in_edge = np.zeros((2,0))
+        if calc_4 and len(fcut_edge_index) > 0:
+            quad_edge_index, quad_edge_index_in_edge = get_quad_edge(
+                edge_index = edge_index[:, fcut_edge_index],
+                shifts = shifts[fcut_edge_index]
+            )
+            quad_edge_index_in_edge = fcut_edge_index[quad_edge_index_in_edge]
+        else:
+            quad_edge_index = np.zeros((4,0))
+            quad_edge_index_in_edge = np.zeros((3,0))
         indices = atomic_numbers_to_indices(config.atomic_numbers, z_table=z_table)
         one_hot = to_one_hot(
             torch.tensor(indices, dtype=torch.long).unsqueeze(-1),
@@ -398,6 +455,10 @@ class AtomicData(torch_geometric.data.Data):
 
         cls_kwargs = dict(
             edge_index=torch.tensor(edge_index, dtype=torch.long),
+            triple_edge_index=torch.tensor(triple_edge_index, dtype=torch.long),
+            triple_edge_index_in_edge=torch.tensor(triple_edge_index_in_edge, dtype=torch.long),
+            quad_edge_index=torch.tensor(quad_edge_index, dtype=torch.long),
+            quad_edge_index_in_edge=torch.tensor(quad_edge_index_in_edge, dtype=torch.long),
             positions=positions,
             shifts=torch.tensor(shifts, dtype=torch.get_default_dtype()),
             unit_shifts=torch.tensor(unit_shifts, dtype=torch.get_default_dtype()),

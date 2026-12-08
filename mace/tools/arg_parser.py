@@ -144,6 +144,9 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
             "AtomicDipolesMACE",
             "AtomicDielectricMACE",
             "EnergyDipolesMACE",
+            "MBMACE",
+            "MB2MACE",
+            "PaiNN"
         ],
     )
     parser.add_argument(
@@ -295,6 +298,25 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
         type=str,
         default="silu",
         choices=["silu", "tanh", "abs", "None"],
+    )
+    parser.add_argument(
+        "--shared_interactions",
+        help="shared interactions for PaiNN",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--shared_filters",
+        help="shared filters for PaiNN",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--epsilon",
+        help="epsilon",
+        type=float,
+        default=1e-8,
+        required=False,
     )
     parser.add_argument(
         "--kspace_cutoff_factor",
@@ -453,6 +475,7 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--test_file",
+        nargs="+",
         help="Test set .xyz pt .h5 file",
         type=str,
     )
@@ -880,6 +903,12 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
         "--lr", help="Learning rate of optimizer", type=float, default=0.01
     )
     parser.add_argument(
+        "--early_stopping_lr",
+        help="Stop training when the highest learning rate among trainable parameter groups is strictly below this positive threshold (disabled by default)",
+        type=float,
+        default=None,
+    )
+    parser.add_argument(
         "--swa_lr",
         "--stage_two_lr",
         help="Learning rate of optimizer in Stage Two (previously called swa)",
@@ -915,7 +944,10 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
         "--lr_factor", help="Learning rate factor", type=float, default=0.8
     )
     parser.add_argument(
-        "--scheduler_patience", help="Learning rate factor", type=int, default=50
+        "--scheduler_patience",
+        help="Number of scheduler steps without validation loss improvement before reducing the learning rate",
+        type=int,
+        default=50,
     )
     parser.add_argument(
         "--lr_scheduler_gamma",
@@ -1093,6 +1125,67 @@ def build_default_arg_parser() -> argparse.ArgumentParser:
             "forces_weight",
         ],
     )
+    # option for many body calculation
+    parser.add_argument(
+        "--calc_2",
+        help="Calculate 2-body Interactions",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--calc_3",
+        help="Calculate 3-body Interactions",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--calc_4",
+        help="Calculate 4-body Interactions",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--calc_q",
+        help="Calculate Column Interactions",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--qeq",
+        help="Using Qeq to calculate charges",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--calc_x",
+        help="Calculate Residual Energy",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--sep_x",
+        help="Seperately training Residual Energy",
+        type=str2bool,
+        default=False,
+    )
+    parser.add_argument(
+        "--model_path",
+        help="Load model from path",
+        type=str,
+        default=None,
+    )
+    parser.add_argument(
+        "--num_potential_cutoff_basis",
+        help="number of basis functions for smooth cutoff for potential",
+        type=int,
+        default=None,
+    )
+    parser.add_argument(
+        "--warmup",
+        help="Warm up for 10 epochs",
+        type=str2bool,
+        default=False,
+    )
     return parser
 
 
@@ -1143,6 +1236,7 @@ def build_preprocess_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--test_file",
+        nargs="+",
         help="Test set xyz file",
         type=str,
         default=None,

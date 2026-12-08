@@ -88,6 +88,12 @@ gate_dict: Dict[str, Optional[Callable]] = {
     "None": None,
 }
 
+painn_dict: Dict[str, Optional[Callable]] = {
+    "tanh": torch.nn.Tanh(),
+    "silu": torch.nn.SiLU(),
+    "None": None,
+}
+
 __all__ = [
     "AtomicEnergiesBlock",
     "RadialEmbeddingBlock",
